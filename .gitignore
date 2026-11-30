@@ -1,0 +1,8 @@
+build/
+dist/
+*.spec
+library.db
+config.json
+covers/
+__pycache__/
+*.bak
