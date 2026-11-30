@@ -23,7 +23,7 @@ Bis Ebook Manager E-Kitap Kütüphanesi (PDF & EPUB)
 - Klasörleri özyinelemeli tarayarak .pdf ve .epub dosyalarını otomatik bulur.
 - EPUB (OPF/XML) ve PDF meta verilerini (başlık, yazar, yayınevi, yıl, dil, sayfa, özet) ve kapaklarını çıkarır.
 - SQLite veritabanında kalıcı kütüphane tutar (etiketler, 1-5 yıldız puan, okuma durumu, favoriler, notlar).
-- Alfa Ebooks Manager tarzı arayüz:
+- Raf Sistemi tarzı arayüz:
   * Sol panel: Format, Okuma Durumu, Yazarlar ve Etiketler filtre ağacı
   * Orta panel: Kapak Rafı (Grid) ve Detaylı Liste (Tablo) görünümleri, anlık arama ve sıralama
   * Sağ panel: Kitap kapağı, meta veri düzenleyici, yıldız puanlama ve hızlı işlemler
@@ -31,8 +31,8 @@ Bis Ebook Manager E-Kitap Kütüphanesi (PDF & EPUB)
 - Koyu / Açık tema desteği, CSV / JSON dışa aktarma, eksik dosya temizleme ve CLI modu.
 
 Çalıştırma:
-    python alfa_ebook_manager.py
-    python alfa_ebook_manager.py --scan /kitaplar/klasoru --list
+    python bis_ebook_manager_v1.0.0.38.py
+    python bis_ebook_manager_v1.0.0.38.py --scan /kitaplar/klasoru --list
 """
 
 from __future__ import annotations
@@ -2336,7 +2336,7 @@ def extract_book_imprint(book: Book, db_path: Path = DEFAULT_DB_PATH) -> Dict[st
 
 
 # =============================================================================
-# Masaüstü Arayüzü (Tkinter - Alfa Ebooks Manager Tarzı)
+# Masaüstü Arayüzü
 # =============================================================================
 
 UI_TEXTS: Dict[str, Dict[str, str]] = {
@@ -2561,7 +2561,7 @@ THEMES = {
 
 
 def launch_gui(db: LibraryDB) -> None:
-    """Tkinter tabanlı Alfa tarzı masaüstü arayüzünü başlatır."""
+    """masaüstü arayüzünü başlatır."""
     try:
         import tkinter as tk
         from tkinter import filedialog, ttk
@@ -2572,7 +2572,7 @@ def launch_gui(db: LibraryDB) -> None:
         )
         raise SystemExit(1) from exc
 
-    class AlfaEbookApp(tk.Tk):
+    class BisEbookApp(tk.Tk):
         def __init__(self, database: LibraryDB):
             super().__init__()
             self.db = database
@@ -6514,7 +6514,7 @@ def launch_gui(db: LibraryDB) -> None:
             win.bind("<Right>", lambda e: show_page(page_var.get() + 1))
             show_page(start_index)
 
-    app = AlfaEbookApp(db)
+    app = BisEbookApp(db)
     app.mainloop()
 
 
