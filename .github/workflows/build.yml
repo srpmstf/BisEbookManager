@@ -51,6 +51,13 @@ jobs:
           while ($parts.Count -lt 4) { $parts += '0' }
           $verTuple = "$($parts[0]), $($parts[1]), $($parts[2]), $($parts[3])"
 
+          # Microsoft Store MSIX requires the 4th segment (revision) to be 0: 1.0.0.38 -> 1.0.38.0
+          if ([int]$parts[3] -gt 0 -and [int]$parts[2] -eq 0) {
+            $msixVer = "$($parts[0]).$($parts[1]).$($parts[3]).0"
+          } else {
+            $msixVer = "$($parts[0]).$($parts[1]).$($parts[2]).0"
+          }
+
           $verInfo = @"
           VSVersionInfo(
             ffi=FixedFileInfo(
@@ -87,7 +94,8 @@ jobs:
 
           echo "script=$script" >> $env:GITHUB_OUTPUT
           echo "version=$ver" >> $env:GITHUB_OUTPUT
-          Write-Host "Script: $script | Version: $ver"
+          echo "msix_version=$msixVer" >> $env:GITHUB_OUTPUT
+          Write-Host "Script: $script | Version: $ver | MSIX Version: $msixVer"
 
       - name: Build with PyInstaller
         shell: pwsh
@@ -104,9 +112,9 @@ jobs:
             "--name", "BisEbookManager"
           )
 
-          $ico = Get-ChildItem -Filter "*.ico" | Select-Object -First 1
+          $ico = Get-ChildItem -Recurse -Filter "*.ico" | Select-Object -First 1
           if ($ico) {
-            $argsList += @("--icon", $ico.Name)
+            $argsList += @("--icon", $ico.FullName)
           }
 
           $argsList += "${{ steps.meta.outputs.script }}"
@@ -119,17 +127,80 @@ jobs:
           New-Item -ItemType Directory -Force -Path "release" | Out-Null
           Compress-Archive -Path "dist\BisEbookManager" -DestinationPath "release\BisEbookManager_v$ver.zip" -Force
 
-      - name: Build Inno Setup Installer (if setup.iss exists)
+      - name: Build Microsoft Store MSIX Package
         shell: pwsh
         run: |
-          $iss = Get-ChildItem -Filter "*.iss" | Select-Object -First 1
-          if ($iss) {
-            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-            if (Test-Path $iscc) {
-              & $iscc "/DMyAppVersion=${{ steps.meta.outputs.version }}" $iss.FullName
-              Get-ChildItem -Recurse -Filter "BisEbookManager_Setup_*.exe" | Copy-Item -Destination "release\" -Force
+          $ver = "${{ steps.meta.outputs.version }}"
+          $msixVer = "${{ steps.meta.outputs.msix_version }}"
+
+          $stage = "msix_stage"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Force -Path "$stage\Assets" | Out-Null
+          Copy-Item -Recurse -Force "dist\BisEbookManager" "$stage\BisEbookManager"
+
+          # Copy required PNG logos from repo (supports root, assets/, or msix/Assets/)
+          $neededLogos = @("StoreLogo.png", "Square44x44Logo.png", "Square150x150Logo.png", "Wide310x150Logo.png")
+          foreach ($logo in $neededLogos) {
+            $foundLogo = Get-ChildItem -Recurse -Filter $logo | Where-Object { $_.FullName -notmatch "msix_stage" } | Select-Object -First 1
+            if (-not $foundLogo) {
+              throw "MSIX icin gerekli ikon dosyasi bulunamadi: $logo (BisEbookManager_Icons.zip icindeki PNG dosyalari repoya yuklenmeli)"
             }
+            Copy-Item -Force $foundLogo.FullName "$stage\Assets\$logo"
           }
+
+          $manifest = @"
+          <?xml version="1.0" encoding="utf-8"?>
+          <Package
+            xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+            xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+            xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+            xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+            IgnorableNamespaces="uap uap10 rescap">
+            <Identity
+              Name="msarp.BisEbookManager"
+              Publisher="CN=4EE81D3A-3589-4944-9142-99A411863BE9"
+              Version="$msixVer"
+              ProcessorArchitecture="x64" />
+            <Properties>
+              <DisplayName>Bis Ebook Manager</DisplayName>
+              <PublisherDisplayName>msarp</PublisherDisplayName>
+              <Description>Fast, multilingual, APA 7-ready desktop library manager for PDF and EPUB ebooks.</Description>
+              <Logo>Assets\StoreLogo.png</Logo>
+            </Properties>
+            <Resources>
+              <Resource Language="tr-TR" />
+              <Resource Language="en-US" />
+            </Resources>
+            <Dependencies>
+              <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+            </Dependencies>
+            <Capabilities>
+              <rescap:Capability Name="runFullTrust" />
+            </Capabilities>
+            <Applications>
+              <Application
+                Id="BisEbookManager"
+                Executable="BisEbookManager\BisEbookManager.exe"
+                EntryPoint="Windows.FullTrustApplication">
+                <uap:VisualElements
+                  DisplayName="Bis Ebook Manager"
+                  Description="Fast, multilingual, APA 7-ready desktop library manager for PDF and EPUB ebooks."
+                  Square150x150Logo="Assets\Square150x150Logo.png"
+                  Square44x44Logo="Assets\Square44x44Logo.png"
+                  BackgroundColor="#151922">
+                  <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+                </uap:VisualElements>
+              </Application>
+            </Applications>
+          </Package>
+          "@
+          [System.IO.File]::WriteAllText((Join-Path (Resolve-Path $stage) "AppxManifest.xml"), $manifest, (New-Object System.Text.UTF8Encoding($false)))
+
+          $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $makeappx) {
+            throw "makeappx.exe bulunamadi!"
+          }
+          & $makeappx.FullName pack /d $stage /p "release\BisEbookManager_v${ver}_x64.msix" /o
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
